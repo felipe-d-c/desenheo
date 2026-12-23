@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111111">
+<title>Quadro 100x60</title>
+<style>
+  * { box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #111; color: #eee; font: 16px system-ui, sans-serif; overscroll-behavior: none; }
+  .tela-app { display: none; padding: 12px; }
+  .ativa { display: block; }
+  h1 { font-size: 20px; margin: 8px 0 16px; }
+  p { line-height: 1.4; color: #bbb; }
+  button { font: inherit; color: #eee; background: #2b2b2b; border: 1px solid #555; border-radius: 10px; padding: 12px 14px; }
+  button.sel { background: #e8e8e8; color: #111; border-color: #fff; }
+  .grande { display: block; width: 100%; margin: 10px 0; padding: 18px; font-size: 18px; }
+  .linha { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+  .linha > button { flex: 1; }
+  input[type=text] { font: inherit; font-size: 24px; letter-spacing: 6px; text-transform: uppercase; width: 100%; padding: 12px; text-align: center; background: #222; color: #fff; border: 1px solid #555; border-radius: 10px; -webkit-user-select: text; user-select: text; }
+  input[type=range] { width: 100%; }
+  .status { font-size: 14px; color: #999; margin: 6px 0; }
+
+  /* mapa para escolher o bloco */
+  .rolagem { overflow-x: auto; }
+  .mapa { position: relative; width: 100%; min-width: 340px; aspect-ratio: 10 / 6; background: url(mini.jpg) center / 100% 100%; display: grid; grid-template-columns: repeat(10, 1fr); grid-template-rows: repeat(6, 1fr); }
+  .mapa button { border: 1px solid rgba(255,255,255,.35); border-radius: 0; background: transparent; padding: 0; font-size: 9px; color: rgba(255,255,255,.75); text-shadow: 0 0 3px #000; }
+  .mapa button.sel { outline: 3px solid #ffd400; outline-offset: -2px; background: rgba(255,212,0,.18); }
+  .previa { width: 160px; height: 160px; margin: 8px auto; position: relative; background-size: cover; border: 1px solid #555; }
+  .previa i { position: absolute; width: 50%; height: 50%; outline: 3px solid #ffd400; outline-offset: -3px; }
+
+  /* tela de desenho */
+  #desenho { position: fixed; inset: 0; padding: 0; background: #000; overflow: hidden; touch-action: none; }
+  #desenho.ativa { display: block; }
+  #bloco { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); background-repeat: no-repeat; }
+  #rotulo { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-size: 20px; }
+  #barra { position: absolute; left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 8px; justify-content: center; padding: 0 10px; flex-wrap: wrap; }
+  #trava { position: absolute; right: 8px; top: 8px; width: 44px; height: 40px; padding: 0; font-size: 18px; z-index: 5; }
+  #desenho.travada #barra { display: none; }
+  #desenho.travada #trava { opacity: .35; }
+  #aviso { position: absolute; left: 10px; right: 10px; bottom: 120px; text-align: center; font-size: 13px; color: #ffb020; }
+  #seletor { position: absolute; inset: 0; background: #111; overflow: auto; padding: 12px; touch-action: auto; display: none; z-index: 10; }
+  #calibrar .cartao { border: 2px solid #ffd400; border-radius: 3mm; margin: 16px auto; display: flex; align-items: center; justify-content: center; color: #ffd400; font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+
+<section id="inicio" class="tela-app ativa">
+  <h1>Quadro 100×60</h1>
+  <button class="grande" id="irControle">📱 Controle<br><small>escolho o bloco</small></button>
+  <button class="grande" id="irDesenho">✏️ Tela de desenho<br><small>mostra o bloco em tamanho real</small></button>
+</section>
+
+<section id="calibrar" class="tela-app">
+  <h1>Ajustar o tamanho real</h1>
+  <p>Encoste um cartão de banco (ou outro cartão de plástico do mesmo tamanho) em cima do retângulo e mexa na barra até ficarem <b>do mesmo tamanho</b>.</p>
+  <div class="cartao" id="cartao">cartão<br>8,56 × 5,40 cm</div>
+  <input type="range" id="escala" min="25" max="90" step="0.1">
+  <div class="linha"><button id="menos">− um pouco</button><button id="mais">+ um pouco</button></div>
+  <button class="grande sel" id="okCalibrar">Pronto</button>
+</section>
+
+<section id="desenho" class="tela-app">
+  <div id="rotulo"></div>
+  <button id="trava" aria-label="Travar">🔓</button>
+  <div id="bloco"></div>
+  <div id="aviso"></div>
+  <div id="barra">
+    <button id="escolherAqui">Escolher aqui</button>
+    <button id="recalibrar">Tamanho</button>
+    <button id="travarAgora">Travar tela</button>
+  </div>
+  <div id="seletor"></div>
+</section>
+
+<section id="controle" class="tela-app">
+  <h1>Controle</h1>
+  <input type="text" id="codigo" maxlength="5" placeholder="CÓDIGO" autocomplete="off" autocapitalize="characters">
+  <button class="grande" id="conectar">Conectar</button>
+  <div class="status" id="statusControle">Digite o código que aparece na tela de desenho.</div>
+  <div id="painel"></div>
+  <div class="linha"><button id="travarRemoto">Destravar o outro celular</button></div>
+</section>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const LETRAS = 'ABCDEF';
+const PREFIXO = 'quadro100x60-';
+const guarda = {
+  ler: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  salvar: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+};
+// estado do que está sendo mostrado: linha, coluna, parte (0 = bloco inteiro, 1 a 4 = quarto de 5x5)
+let estado = { r: 0, c: 0, q: 1, travada: false };
+let pxPorCm = parseFloat(guarda.ler('pxPorCm')) || 96 / 2.54;
+let calibrado = !!guarda.ler('pxPorCm');
+
+const nomeBloco = e => LETRAS[e.r] + (e.c + 1);
+const arquivo = e => `blocos/${nomeBloco(e)}.jpg`;
+const NOMES_PARTE = ['bloco inteiro', 'em cima, esquerda', 'em cima, direita', 'embaixo, esquerda', 'embaixo, direita'];
+
+function mostrarTela(id) {
+  document.querySelectorAll('.tela-app').forEach(s => s.classList.toggle('ativa', s.id === id));
+}
+
+/* ---------- seletor de bloco (usado nos dois celulares) ---------- */
+function criarSeletor(raiz, aoMudar) {
+  raiz.innerHTML = `<div class="rolagem"><div class="mapa"></div></div>
+    <div class="linha partes"></div>
+    <div class="previa"><i></i></div>
+    <div class="linha"><button class="ant">◀ anterior</button><button class="prox">próximo ▶</button></div>`;
+  const mapa = raiz.querySelector('.mapa'), partes = raiz.querySelector('.partes');
+  const celulas = [];
+  for (let r = 0; r < 6; r++) for (let c = 0; c < 10; c++) {
+    const b = document.createElement('button');
+    b.textContent = LETRAS[r] + (c + 1);
+    b.onclick = () => aoMudar({ r, c, q: estado.q === 0 ? 0 : 1 });
+    mapa.appendChild(b); celulas.push(b);
+  }
+  ['Inteiro', '↖ 1', '↗ 2', '↙ 3', '↘ 4'].forEach((t, q) => {
+    const b = document.createElement('button');
+    b.textContent = t; b.onclick = () => aoMudar({ q }); partes.appendChild(b);
+  });
+  // anterior/próximo: anda pelos quartos e depois pelos blocos, na ordem de leitura
+  const andar = passo => {
+    let i = estado.r * 10 + estado.c, q = estado.q;
+    if (q === 0) i += passo;
+    else {
+      q += passo;
+      if (q > 4) { q = 1; i++; }
+      if (q < 1) { q = 4; i--; }
+    }
+    i = (i + 60) % 60;
+    aoMudar({ r: Math.floor(i / 10), c: i % 10, q });
+  };
+  raiz.querySelector('.ant').onclick = () => andar(-1);
+  raiz.querySelector('.prox').onclick = () => andar(1);
+  return () => {
+    celulas.forEach((b, i) => b.classList.toggle('sel', i === estado.r * 10 + estado.c));
+    [...partes.children].forEach((b, q) => b.classList.toggle('sel', q === estado.q));
+    raiz.querySelector('.previa').style.backgroundImage = `url(${arquivo(estado)})`;
+    const m = raiz.querySelector('.previa i');
+    m.style.display = estado.q ? 'block' : 'none';
+    m.style.left = [0, 0, 50, 0, 50][estado.q] + '%';
+    m.style.top = [0, 0, 0, 50, 50][estado.q] + '%';
+  };
+}
+
+/* ---------- tela de desenho ---------- */
+let peer = null, codigo = '', conexoes = [], wake = null;
+
+function desenhar() {
+  const cm = estado.q ? 5 : 10;
+  let lado = cm * pxPorCm;
+  const cabe = Math.min(innerWidth, innerHeight - 70);
+  const real = lado <= cabe + 0.5;
+  if (!real) lado = cabe;
+  const b = $('bloco');
+  b.style.width = b.style.height = lado + 'px';
+  b.style.backgroundImage = `url(${arquivo(estado)})`;
+  b.style.backgroundSize = estado.q ? '200% 200%' : '100% 100%';
+  b.style.backgroundPosition = ['0 0', '0% 0%', '100% 0%', '0% 100%', '100% 100%'][estado.q];
+  $('rotulo').textContent = nomeBloco(estado) + (estado.q ? ` · parte ${estado.q}` : '');
+  $('aviso').textContent = real ? (calibrado ? '' : 'Tamanho ainda não ajustado: toque em "Tamanho".')
+    : `Não está em tamanho real: ${cm}×${cm} cm não cabe nesta tela. Use as partes 1 a 4.`;
+  $('desenho').classList.toggle('travada', estado.travada);
+  $('trava').textContent = estado.travada ? '🔒' : '🔓';
+}
+
+function aplicar(novo) {
+  Object.assign(estado, novo);
+  desenhar();
+  atualizarSeletorLocal && atualizarSeletorLocal();
+  conexoes.forEach(c => c.open && c.send({ estado }));
+}
+
+async function manterAcesa() {
+  try { wake = await navigator.wakeLock.request('screen'); } catch {}
+}
+
+function telaCheia() {
+  const el = document.documentElement;
+  try { (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {}); } catch {}
+}
+
+function abrirPeerDesenho() {
+  codigo = guarda.ler('codigo') || Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random() * 31 | 0]).join('');
+  guarda.salvar('codigo', codigo);
+  $('escolherAqui').textContent = `Código: ${codigo}`;
+  if (!window.Peer) { $('escolherAqui').textContent = 'Sem internet · escolher aqui'; return; }
+  peer = new Peer(PREFIXO + codigo);
+  peer.on('connection', c => {
+    conexoes.push(c);
+    c.on('open', () => c.send({ estado }));
+    c.on('data', d => { if (d && d.mudar) { fecharSeletor(); aplicar(d.mudar); } });
+    c.on('close', () => conexoes = conexoes.filter(x => x !== c));
+  });
+  peer.on('disconnected', () => setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 2000));
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id') { peer.destroy(); setTimeout(abrirPeerDesenho, 4000); }
+  });
+}
+
+let atualizarSeletorLocal = null;
+function abrirSeletor() {
+  const s = $('seletor');
+  s.innerHTML = `<p>Outro celular: abra este mesmo site, toque em <b>Controle</b> e digite <b style="font-size:26px;color:#fff;letter-spacing:4px">${codigo}</b></p><div></div><button class="grande sel">Voltar ao desenho</button>`;
+  atualizarSeletorLocal = criarSeletor(s.children[1], aplicar);
+  s.lastElementChild.onclick = fecharSeletor;
+  s.style.display = 'block';
+  atualizarSeletorLocal();
+}
+function fecharSeletor() { $('seletor').style.display = 'none'; atualizarSeletorLocal = null; }
+
+function irDesenho() {
+  mostrarTela('desenho');
+  telaCheia(); manterAcesa();
+  if (!peer) abrirPeerDesenho();
+  desenhar();
+}
+
+/* travar: nenhum toque arrasta, dá zoom ou aperta botão; destrava segurando o cadeado 2 s */
+let segurando = null;
+$('trava').addEventListener('pointerdown', () => {
+  if (!estado.travada) { aplicar({ travada: true }); return; }
+  segurando = setTimeout(() => aplicar({ travada: false }), 2000);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('trava').addEventListener(ev, () => clearTimeout(segurando)));
+$('travarAgora').onclick = () => { telaCheia(); manterAcesa(); aplicar({ travada: true }); };
+$('escolherAqui').onclick = abrirSeletor;
+['touchmove', 'gesturestart', 'dblclick', 'contextmenu', 'wheel'].forEach(ev =>
+  document.addEventListener(ev, e => {
+    if ($('desenho').classList.contains('ativa') && $('seletor').style.display !== 'block') e.preventDefault();
+  }, { passive: false }));
+// botão "voltar" do Android não sai da página enquanto estiver travada
+history.pushState(null, '');
+addEventListener('popstate', () => { if (estado.travada) history.pushState(null, ''); });
+addEventListener('resize', () => $('desenho').classList.contains('ativa') && desenhar());
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if ($('desenho').classList.contains('ativa')) manterAcesa();
+  if ($('controle').classList.contains('ativa') && $('codigo').value && (!ligacao || !ligacao.open)) conectar();
+});
+
+/* ---------- calibração ---------- */
+function mostrarCartao() {
+  $('cartao').style.width = 5.398 * pxPorCm + 'px';
+  $('cartao').style.height = 8.56 * pxPorCm + 'px';
+  $('escala').value = pxPorCm;
+}
+function abrirCalibrar() { mostrarTela('calibrar'); mostrarCartao(); }
+$('escala').oninput = e => { pxPorCm = +e.target.value; mostrarCartao(); };
+$('menos').onclick = () => { pxPorCm -= 0.2; mostrarCartao(); };
+$('mais').onclick = () => { pxPorCm += 0.2; mostrarCartao(); };
+$('okCalibrar').onclick = () => { guarda.salvar('pxPorCm', pxPorCm); calibrado = true; irDesenho(); };
+$('recalibrar').onclick = abrirCalibrar;
+$('irDesenho').onclick = () => calibrado ? irDesenho() : abrirCalibrar();
+
+/* ---------- controle ---------- */
+let ligacao = null, meuPeer = null;
+const atualizarControle = criarSeletor($('painel'), novo => {
+  Object.assign(estado, novo, { travada: true });   // escolheu um bloco: o outro celular trava
+  atualizarControle(); rotuloTrava(); enviar();
+});
+function enviar() {
+  if (ligacao && ligacao.open) ligacao.send({ mudar: estado });
+  else $('statusControle').textContent = 'Não conectado. Toque em Conectar.';
+}
+function rotuloTrava() { $('travarRemoto').textContent = estado.travada ? 'Destravar o outro celular' : 'Travar o outro celular'; }
+$('travarRemoto').onclick = () => { estado.travada = !estado.travada; rotuloTrava(); enviar(); };
+
+function conectar() {
+  const cod = $('codigo').value.trim().toUpperCase();
+  const st = $('statusControle');
+  if (cod.length !== 5) { st.textContent = 'O código tem 5 caracteres.'; return; }
+  if (!window.Peer) { st.textContent = 'Sem internet.'; return; }
+  guarda.salvar('codigoControle', cod);
+  st.textContent = 'Conectando…';
+  meuPeer && meuPeer.destroy();
+  meuPeer = new Peer();
+  meuPeer.on('open', () => {
+    const c = meuPeer.connect(PREFIXO + cod, { reliable: true });
+    ligacao = c;
+    c.on('open', () => st.textContent = 'Conectado ✔');
+    c.on('data', d => { if (d && d.estado) { Object.assign(estado, d.estado); atualizarControle(); rotuloTrava(); } });
+    c.on('close', () => st.textContent = 'Conexão caiu. Toque em Conectar.');
+  });
+  meuPeer.on('error', e => st.textContent = e.type === 'peer-unavailable'
+    ? 'Não achei a tela de desenho. Confira o código e se ela está aberta.' : 'Erro de conexão: ' + e.type);
+}
+$('conectar').onclick = conectar;
+$('irControle').onclick = () => {
+  mostrarTela('controle');
+  $('codigo').value = guarda.ler('codigoControle') || '';
+  atualizarControle(); rotuloTrava();
+  if ($('codigo').value) conectar();
+};
+</script>
+</body>
+</html>
