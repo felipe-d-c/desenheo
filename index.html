@@ -28,14 +28,21 @@
   .mapa { position: relative; width: 100%; min-width: 340px; aspect-ratio: 10 / 6; background: url(mini.jpg) center / 100% 100%; display: grid; grid-template-columns: repeat(10, 1fr); grid-template-rows: repeat(6, 1fr); }
   .mapa button { border: 1px solid rgba(255,255,255,.35); border-radius: 0; background: transparent; padding: 0; font-size: 9px; color: rgba(255,255,255,.75); text-shadow: 0 0 3px #000; }
   .mapa button.sel { outline: 3px solid #ffd400; outline-offset: -2px; background: rgba(255,212,0,.18); }
-  .previa { width: 160px; height: 160px; margin: 8px auto; position: relative; background-size: cover; border: 1px solid #555; }
-  .previa i { position: absolute; width: 50%; height: 50%; outline: 3px solid #ffd400; outline-offset: -3px; }
+  .previa { display: flex; justify-content: center; margin: 8px 0; min-height: 190px; align-items: center; }
+  .vista { position: relative; overflow: hidden; }
+  .vista .fotos { position: absolute; inset: 0; }
+  .vista img { position: absolute; display: block; pointer-events: none; -webkit-user-drag: none; }
+  .vista .marco { position: absolute; border: 1px dashed #ffd400; }
+  .ajuste { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 10px 0; }
+  .ajuste span { width: 96px; }
+  .ajuste input { flex: 1; min-width: 0; }
+  .ajuste output { width: 52px; text-align: right; color: #bbb; }
 
   /* tela de desenho */
   #desenho { position: fixed; inset: 0; padding: 0; background: #000; overflow: hidden; touch-action: none; }
   #desenho.ativa { display: block; }
-  #bloco { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); background-repeat: no-repeat; }
-  #rotulo { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-size: 20px; }
+  #bloco { position: absolute; }
+  #rotulo { position: absolute; top: 14px; left: 0; right: 0; text-align: center; font-size: 20px; z-index: 4; text-shadow: 0 0 4px #000, 0 0 4px #000; }
   #barra { position: absolute; left: 0; right: 0; bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 8px; justify-content: center; padding: 0 10px; flex-wrap: wrap; }
   #trava { position: absolute; right: 8px; top: 8px; width: 44px; height: 40px; padding: 0; font-size: 18px; z-index: 5; }
   #desenho.travada #barra { display: none; }
@@ -65,7 +72,7 @@
 <section id="desenho" class="tela-app">
   <div id="rotulo"></div>
   <button id="trava" aria-label="Travar">🔓</button>
-  <div id="bloco"></div>
+  <div id="bloco" class="vista"></div>
   <div id="aviso"></div>
   <div id="barra">
     <button id="escolherAqui">Escolher aqui</button>
@@ -93,14 +100,53 @@ const guarda = {
   ler: k => { try { return localStorage.getItem(k); } catch { return null; } },
   salvar: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
 };
-// estado do que está sendo mostrado: linha, coluna, parte (0 = bloco inteiro, 1 a 4 = quarto de 5x5)
-let estado = { r: 0, c: 0, q: 1, travada: false };
+// o que está sendo mostrado: linha r, coluna c, modo de divisão, parte p, trava e ajustes
+let estado = { r: 0, c: 0, modo: 'q', p: 0, travada: false, brilho: 100, contraste: 100, sobra: 0.5 };
+const PADRAO = { brilho: 100, contraste: 100, sobra: 0.5 };
+try { Object.assign(estado, JSON.parse(guarda.ler('ajustes')) || {}); } catch {}
 let pxPorCm = parseFloat(guarda.ler('pxPorCm')) || 96 / 2.54;
 let calibrado = !!guarda.ler('pxPorCm');
 
+// w e h em cm; cols e rows dizem em quantas partes o bloco de 10x10 é dividido
+const MODOS = {
+  q: { nome: '5×5 cm', w: 5, h: 5, cols: 2, rows: 2, partes: ['↖ 1', '↗ 2', '↙ 3', '↘ 4'] },
+  h: { nome: '10×5 cm', w: 10, h: 5, cols: 1, rows: 2, partes: ['▀ em cima', '▄ embaixo'] },
+  i: { nome: 'Inteiro', w: 10, h: 10, cols: 1, rows: 1, partes: [] }
+};
 const nomeBloco = e => LETRAS[e.r] + (e.c + 1);
-const arquivo = e => `blocos/${nomeBloco(e)}.jpg`;
-const NOMES_PARTE = ['bloco inteiro', 'em cima, esquerda', 'em cima, direita', 'embaixo, esquerda', 'embaixo, direita'];
+const arquivo = (r, c) => `blocos/${LETRAS[r]}${c + 1}.jpg`;
+
+/* monta a parte escolhida, com a sobra dos blocos vizinhos em volta; s = pixels por cm */
+function montar(vista, e, s) {
+  const m = MODOS[e.modo], o = e.sobra;
+  const chave = [e.r, e.c, e.modo, e.p, o, s].join();
+  if (vista.dataset.chave !== chave) {
+    vista.dataset.chave = chave;
+    vista.style.width = (m.w + 2 * o) * s + 'px';
+    vista.style.height = (m.h + 2 * o) * s + 'px';
+    const x0 = e.c * 10 + (e.p % m.cols) * m.w - o, y0 = e.r * 10 + Math.floor(e.p / m.cols) * m.h - o;
+    const fotos = document.createElement('div');
+    fotos.className = 'fotos';
+    for (let r = Math.floor(y0 / 10); r <= Math.floor((y0 + m.h + 2 * o - 0.001) / 10); r++)
+      for (let c = Math.floor(x0 / 10); c <= Math.floor((x0 + m.w + 2 * o - 0.001) / 10); c++) {
+        if (r < 0 || r > 5 || c < 0 || c > 9) continue;
+        const img = new Image();
+        img.src = arquivo(r, c); img.alt = '';
+        img.style.left = (c * 10 - x0) * s + 'px';
+        img.style.top = (r * 10 - y0) * s + 'px';
+        img.style.width = img.style.height = 10 * s + 'px';
+        fotos.appendChild(img);
+      }
+    const marco = document.createElement('div');
+    marco.className = 'marco';
+    marco.style.left = marco.style.top = o * s + 'px';
+    marco.style.width = m.w * s + 'px';
+    marco.style.height = m.h * s + 'px';
+    marco.style.display = o ? 'block' : 'none';
+    vista.replaceChildren(fotos, marco);
+  }
+  vista.firstChild.style.filter = `brightness(${e.brilho}%) contrast(${e.contraste}%)`;
+}
 
 function mostrarTela(id) {
   document.querySelectorAll('.tela-app').forEach(s => s.classList.toggle('ativa', s.id === id));
@@ -109,43 +155,58 @@ function mostrarTela(id) {
 /* ---------- seletor de bloco (usado nos dois celulares) ---------- */
 function criarSeletor(raiz, aoMudar) {
   raiz.innerHTML = `<div class="rolagem"><div class="mapa"></div></div>
+    <div class="linha modos"></div>
     <div class="linha partes"></div>
-    <div class="previa"><i></i></div>
-    <div class="linha"><button class="ant">◀ anterior</button><button class="prox">próximo ▶</button></div>`;
-  const mapa = raiz.querySelector('.mapa'), partes = raiz.querySelector('.partes');
+    <div class="previa"><div class="vista"></div></div>
+    <div class="linha"><button class="ant">◀ anterior</button><button class="prox">próximo ▶</button></div>
+    <label class="ajuste"><span>Brilho</span><input type="range" data-k="brilho" min="50" max="300" step="5"><output></output></label>
+    <label class="ajuste"><span>Contraste</span><input type="range" data-k="contraste" min="50" max="300" step="5"><output></output></label>
+    <label class="ajuste"><span>Sobreposição</span><input type="range" data-k="sobra" min="0" max="1.5" step="0.1"><output></output></label>
+    <div class="linha"><button class="zerar">Voltar ao normal</button></div>`;
+  const q = sel => raiz.querySelector(sel);
   const celulas = [];
   for (let r = 0; r < 6; r++) for (let c = 0; c < 10; c++) {
     const b = document.createElement('button');
     b.textContent = LETRAS[r] + (c + 1);
-    b.onclick = () => aoMudar({ r, c, q: estado.q === 0 ? 0 : 1 });
-    mapa.appendChild(b); celulas.push(b);
+    b.onclick = () => aoMudar({ r, c, p: 0 });
+    q('.mapa').appendChild(b); celulas.push(b);
   }
-  ['Inteiro', '↖ 1', '↗ 2', '↙ 3', '↘ 4'].forEach((t, q) => {
+  Object.entries(MODOS).forEach(([modo, m]) => {
     const b = document.createElement('button');
-    b.textContent = t; b.onclick = () => aoMudar({ q }); partes.appendChild(b);
+    b.textContent = m.nome; b.dataset.modo = modo;
+    b.onclick = () => aoMudar({ modo, p: 0 });
+    q('.modos').appendChild(b);
   });
-  // anterior/próximo: anda pelos quartos e depois pelos blocos, na ordem de leitura
+  // anterior/próximo: anda pelas partes e depois pelos blocos, na ordem de leitura
   const andar = passo => {
-    let i = estado.r * 10 + estado.c, q = estado.q;
-    if (q === 0) i += passo;
-    else {
-      q += passo;
-      if (q > 4) { q = 1; i++; }
-      if (q < 1) { q = 4; i--; }
-    }
-    i = (i + 60) % 60;
-    aoMudar({ r: Math.floor(i / 10), c: i % 10, q });
+    const m = MODOS[estado.modo], n = m.cols * m.rows;
+    const i = ((estado.r * 10 + estado.c) * n + estado.p + passo + 60 * n) % (60 * n);
+    const bloco = Math.floor(i / n);
+    aoMudar({ r: Math.floor(bloco / 10), c: bloco % 10, p: i % n });
   };
-  raiz.querySelector('.ant').onclick = () => andar(-1);
-  raiz.querySelector('.prox').onclick = () => andar(1);
+  q('.ant').onclick = () => andar(-1);
+  q('.prox').onclick = () => andar(1);
+  raiz.querySelectorAll('input[type=range]').forEach(i => i.oninput = () => aoMudar({ [i.dataset.k]: +i.value }));
+  q('.zerar').onclick = () => aoMudar({ ...PADRAO });
   return () => {
+    const m = MODOS[estado.modo];
     celulas.forEach((b, i) => b.classList.toggle('sel', i === estado.r * 10 + estado.c));
-    [...partes.children].forEach((b, q) => b.classList.toggle('sel', q === estado.q));
-    raiz.querySelector('.previa').style.backgroundImage = `url(${arquivo(estado)})`;
-    const m = raiz.querySelector('.previa i');
-    m.style.display = estado.q ? 'block' : 'none';
-    m.style.left = [0, 0, 50, 0, 50][estado.q] + '%';
-    m.style.top = [0, 0, 0, 50, 50][estado.q] + '%';
+    [...q('.modos').children].forEach(b => b.classList.toggle('sel', b.dataset.modo === estado.modo));
+    if (q('.partes').dataset.modo !== estado.modo) {
+      q('.partes').dataset.modo = estado.modo;
+      q('.partes').replaceChildren(...m.partes.map((t, p) => {
+        const b = document.createElement('button');
+        b.textContent = t; b.onclick = () => aoMudar({ p });
+        return b;
+      }));
+    }
+    [...q('.partes').children].forEach((b, p) => b.classList.toggle('sel', p === estado.p));
+    montar(q('.vista'), estado, Math.min(280 / (m.w + 2 * estado.sobra), 180 / (m.h + 2 * estado.sobra)));
+    raiz.querySelectorAll('input[type=range]').forEach(i => {
+      const v = estado[i.dataset.k];
+      if (+i.value !== v) i.value = v;
+      i.nextElementSibling.textContent = i.dataset.k === 'sobra' ? v.toFixed(1) + ' cm' : v + '%';
+    });
   };
 }
 
@@ -153,28 +214,35 @@ function criarSeletor(raiz, aoMudar) {
 let peer = null, codigo = '', conexoes = [], wake = null;
 
 function desenhar() {
-  const cm = estado.q ? 5 : 10;
-  let lado = cm * pxPorCm;
-  const cabe = Math.min(innerWidth, innerHeight - 70);
-  const real = lado <= cabe + 0.5;
-  if (!real) lado = cabe;
+  const m = MODOS[estado.modo];
+  // no 10x5 com o celular em pé, a imagem gira: é só deitar o celular (topo para a esquerda)
+  const girar = estado.modo === 'h' && innerHeight > innerWidth;
+  let s = pxPorCm;
+  const larg = (girar ? m.h : m.w) * s, alt = (girar ? m.w : m.h) * s;
+  const real = larg <= innerWidth + 0.5 && alt <= innerHeight + 0.5;
+  if (!real) s *= Math.min(innerWidth / larg, innerHeight / alt);
   const b = $('bloco');
-  b.style.width = b.style.height = lado + 'px';
-  b.style.backgroundImage = `url(${arquivo(estado)})`;
-  b.style.backgroundSize = estado.q ? '200% 200%' : '100% 100%';
-  b.style.backgroundPosition = ['0 0', '0% 0%', '100% 0%', '0% 100%', '100% 100%'][estado.q];
-  $('rotulo').textContent = nomeBloco(estado) + (estado.q ? ` · parte ${estado.q}` : '');
+  montar(b, estado, s);
+  const w = parseFloat(b.style.width), h = parseFloat(b.style.height);
+  const visto = girar ? w : h;
+  const topo = visto + 56 <= innerHeight ? 56 : (innerHeight - visto) / 2;
+  b.style.left = (innerWidth - w) / 2 + 'px';
+  b.style.top = topo + visto / 2 - h / 2 + 'px';
+  b.style.transform = girar ? 'rotate(90deg)' : 'none';
+  $('rotulo').textContent = nomeBloco(estado) + (m.partes.length ? ` · ${m.partes[estado.p]}` : '');
   $('aviso').textContent = real ? (calibrado ? '' : 'Tamanho ainda não ajustado: toque em "Tamanho".')
-    : `Não está em tamanho real: ${cm}×${cm} cm não cabe nesta tela. Use as partes 1 a 4.`;
+    : `Não está em tamanho real: ${m.w}×${m.h} cm não cabe nesta tela.`;
   $('desenho').classList.toggle('travada', estado.travada);
   $('trava').textContent = estado.travada ? '🔒' : '🔓';
 }
 
-function aplicar(novo) {
+function aplicar(novo, origem) {
   Object.assign(estado, novo);
+  const { modo, brilho, contraste, sobra } = estado;
+  guarda.salvar('ajustes', JSON.stringify({ modo, brilho, contraste, sobra }));
   desenhar();
   atualizarSeletorLocal && atualizarSeletorLocal();
-  conexoes.forEach(c => c.open && c.send({ estado }));
+  conexoes.forEach(c => c !== origem && c.open && c.send({ estado }));
 }
 
 async function manterAcesa() {
@@ -195,7 +263,7 @@ function abrirPeerDesenho() {
   peer.on('connection', c => {
     conexoes.push(c);
     c.on('open', () => c.send({ estado }));
-    c.on('data', d => { if (d && d.mudar) { fecharSeletor(); aplicar(d.mudar); } });
+    c.on('data', d => { if (d && d.mudar) { fecharSeletor(); aplicar(d.mudar, c); } });
     c.on('close', () => conexoes = conexoes.filter(x => x !== c));
   });
   peer.on('disconnected', () => setTimeout(() => peer && !peer.destroyed && peer.reconnect(), 2000));
@@ -262,7 +330,8 @@ $('irDesenho').onclick = () => calibrado ? irDesenho() : abrirCalibrar();
 /* ---------- controle ---------- */
 let ligacao = null, meuPeer = null;
 const atualizarControle = criarSeletor($('painel'), novo => {
-  Object.assign(estado, novo, { travada: true });   // escolheu um bloco: o outro celular trava
+  const mudouImagem = 'r' in novo || 'modo' in novo || 'p' in novo;
+  Object.assign(estado, novo, mudouImagem ? { travada: true } : {});   // escolheu uma parte: o outro celular trava
   atualizarControle(); rotuloTrava(); enviar();
 });
 function enviar() {
